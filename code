@@ -1,0 +1,88 @@
+import cv2
+import time
+import os
+import geocoder
+from datetime import datetime
+import math
+
+# Create directory to save captured images
+SAVE_DIR = "crash_captures"
+if not os.path.exists(SAVE_DIR):
+    os.makedirs(SAVE_DIR)
+
+# Function to get current GPS location using IP (approximate)
+def get_gps_location():
+    try:
+        g = geocoder.ip('me')
+        if g.ok:
+            return g.latlng
+        else:
+            return [None, None]
+    except Exception as e:
+        print("Error getting GPS:", e)
+        return [None, None]
+
+# Function to calculate difference between two frames
+def frame_difference(frame1, frame2):
+    diff = cv2.absdiff(frame1, frame2)
+    gray = cv2.cvtColor(diff, cv2.COLOR_BGR2GRAY)
+    blur = cv2.GaussianBlur(gray, (5,5), 0)
+    _, thresh = cv2.threshold(blur, 20, 255, cv2.THRESH_BINARY)
+    dilated = cv2.dilate(thresh, None, iterations=3)
+    count = cv2.countNonZero(dilated)
+    return count
+
+# Function to capture photo and save with GPS info
+def capture_photo(frame):
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    filename = f"crash_{timestamp}.jpg"
+    filepath = os.path.join(SAVE_DIR, filename)
+    cv2.imwrite(filepath, frame)
+    print(f"📷 Photo captured: {filepath}")
+
+    # Get GPS coordinates
+    lat, lon = get_gps_location()
+    print(f"🌍 Location: Latitude={lat}, Longitude={lon}")
+
+    # Save GPS data in text file
+    info_path = os.path.join(SAVE_DIR, f"crash_{timestamp}_info.txt")
+    with open(info_path, "w") as f:
+        f.write(f"Timestamp: {timestamp}\n")
+        f.write(f"Latitude: {lat}\nLongitude: {lon}\n")
+        f.write(f"File: {filename}\n")
+    print(f"📄 Info saved: {info_path}")
+
+# Initialize camera
+cap = cv2.VideoCapture(0)
+time.sleep(2)
+ret, frame1 = cap.read()
+ret, frame2 = cap.read()
+
+print("🚗 Crash Detection Camera Started (Press 'q' to quit)...")
+
+try:
+    while cap.isOpened():
+        diff = frame_difference(frame1, frame2)
+
+        # Tune this threshold for your crash sensitivity
+        if diff > 500000:  
+            print("⚠️ Sudden motion detected! Capturing photo...")
+            capture_photo(frame2)
+            time.sleep(2)  # Prevent multiple triggers
+
+        frame1 = frame2
+        ret, frame2 = cap.read()
+        if not ret:
+            break
+
+        cv2.imshow("Crash Detection", frame2)
+        if cv2.waitKey(10) == ord('q'):
+            break
+
+except KeyboardInterrupt:
+    print("\n🛑 Stopped by user.")
+
+finally:
+    cap.release()
+    cv2.destroyAllWindows()
+    print("Camera released. Exiting...")
